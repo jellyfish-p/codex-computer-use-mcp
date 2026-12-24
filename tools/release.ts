@@ -91,6 +91,10 @@ export function publishArtifact(directory: string, tag: string, commit: string, 
 	if (code !== "E404") throw new Error(`npm registry lookup failed: ${existing.stderr}`);
 	const result = npm(["publish", `./${artifact.filename}`, "--access", "public", "--tag", artifact.plan.npmTag, "--provenance", "--registry", registry], directory);
 	if (result.status !== 0) throw new Error(`npm publication failed: ${result.stderr}`);
+	const published = npm(["view", `${artifact.name}@${artifact.version}`, "dist.integrity", "--json", "--registry", registry], directory);
+	if (published.status !== 0 || published.stdout.trim() !== JSON.stringify(artifact.integrity)) {
+		throw new Error(`npm publish exited ${result.status} but ${artifact.name}@${artifact.version} was not visible in the registry: ${result.stdout}${result.stderr}${published.stderr}`);
+	}
 	return "published";
 }
 

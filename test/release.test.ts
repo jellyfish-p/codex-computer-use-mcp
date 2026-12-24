@@ -72,12 +72,14 @@ test("new versions publish the verified archive to the selected channel with pro
 			const result = publishArtifact(directory, `v${version}`, "verified-commit", (args, cwd) => {
 				assert.equal(cwd, directory);
 				calls.push(args);
-				return args[0] === "view"
-					? { status: 1, stdout: '{"error":{"code":"E404"}}', stderr: "not found" }
-					: { status: 0, stdout: "published", stderr: "" };
+				if (args[0] !== "view") return { status: 0, stdout: "published", stderr: "" };
+				return calls.some((call) => call[0] === "publish")
+					? { status: 0, stdout: JSON.stringify(manifest.integrity), stderr: "" }
+					: { status: 1, stdout: '{"error":{"code":"E404"}}', stderr: "not found" };
 			});
 			assert.equal(result, "published");
 			assert.deepEqual(calls[1], ["publish", `./${manifest.filename}`, "--access", "public", "--tag", npmTag, "--provenance", "--registry", "https://registry.npmjs.org/"]);
+			assert.deepEqual(calls[2], ["view", `${manifest.name}@${version}`, "dist.integrity", "--json", "--registry", "https://registry.npmjs.org/"]);
 		} finally {
 			await rm(directory, { recursive: true, force: true });
 		}
@@ -99,6 +101,16 @@ test("release retries skip only identical published content and stop on registry
 			assert.equal(args[0], "view");
 			return { status: 1, stdout: '{"error":{"code":"E403"}}', stderr: "registry denied" };
 		}), /registry lookup failed/);
+		let published = false;
+		assert.throws(() => publishArtifact(directory, "v0.6.2-windows.4", "verified-commit", (args) => {
+			if (args[0] === "publish") {
+				published = true;
+				return { status: 0, stdout: "published", stderr: "" };
+			}
+			return published
+				? { status: 1, stdout: "", stderr: "still missing" }
+				: { status: 1, stdout: '{"error":{"code":"E404"}}', stderr: "not found" };
+		}), /was not visible in the registry/);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
