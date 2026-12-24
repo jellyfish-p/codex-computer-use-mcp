@@ -6,7 +6,7 @@ import type { DirectMethod } from "./tools.ts";
 export interface AuditRecord {
 	timestamp: string;
 	runId: string;
-	method: DirectMethod | "invalid_request";
+	method: DirectMethod | "js" | "js_reset" | "js_add_node_module_dir" | "turn_ended" | "invalid_request";
 	app: string | null;
 	inputBytes: number;
 	outcome: string;

@@ -137,7 +137,7 @@ function productionRunSync(command: string, args: string[]): CommandResult {
 	return spawnSync(command, args, { encoding: "utf8", timeout: 10_000 });
 }
 
-function verifySignedBinary(binaryPath: string, runSync: RunSync): void {
+export function verifySignedBinary(binaryPath: string, runSync: RunSync): void {
 	const verify = runSync("/usr/bin/codesign", ["--verify", "--strict", binaryPath]);
 	if (verify.status !== 0) throw new BrokerVerificationError(`Signature verification failed for ${path.basename(binaryPath)}`);
 	const details = runSync("/usr/bin/codesign", ["-dv", "--verbose=2", binaryPath]);
@@ -156,6 +156,7 @@ export interface OfficialComputerUseClient {
 const pathConfigSchema = z.object({
 	codexPath: z.string().min(1).optional(),
 	computerUseAppPath: z.string().min(1).optional(),
+	cuaReplConfigPath: z.string().min(1).optional(),
 });
 
 export type OfficialPathConfig = z.infer<typeof pathConfigSchema>;
@@ -175,7 +176,7 @@ export function readOfficialPathConfig(configPath: string): OfficialPathConfig {
 	}
 	const config = pathConfigSchema.safeParse(parsed);
 	if (!config.success) {
-		throw new BrokerVerificationError(`Computer Use config at ${configPath} must set "codexPath" and "computerUseAppPath", when present, to path strings`);
+		throw new BrokerVerificationError(`Computer Use config at ${configPath} must set "codexPath", "computerUseAppPath" and "cuaReplConfigPath", when present, to path strings`);
 	}
 	return config.data;
 }

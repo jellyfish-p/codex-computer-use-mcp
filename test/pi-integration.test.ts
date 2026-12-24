@@ -3,13 +3,18 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { z } from "zod";
 import adapter, {
 	COMPUTER_USE_NAMESPACE,
+	CUA_REPL_NAMESPACE,
 	WINDOWS_COMPUTER_USE_NAMESPACE,
 	computerUseToolName,
+	cuaReplPiToolName,
 	handleOfficialElicitation,
 	toPiContent,
 } from "../integrations/pi/index.ts";
+import type { CuaReplCallOptions } from "../src/cua-repl-broker.ts";
+import { CuaReplExecutor } from "../src/cua-repl-service.ts";
 import type { DirectBrokerResult } from "../src/direct-broker.ts";
 import type { DirectServiceDependencies } from "../src/direct-service.ts";
 import { MAC_PLATFORM, WINDOWS_PLATFORM, type ComputerUsePlatform } from "../src/platform.ts";
@@ -137,7 +142,9 @@ type TestHandler = (event: TestEvent, ctx: TestEventContext) => void | Promise<v
 
 interface RegisteredTool {
 	name: string;
+	label?: string;
 	description: string;
+	promptGuidelines?: string[];
 	parameters: unknown;
 	outputSchema?: unknown;
 	exposure?: string;
@@ -149,10 +156,13 @@ interface RegisteredTool {
 	}>;
 }
 
+type TestCuaReplSession = Pick<CuaReplExecutor, "execute" | "endTurn" | "shutdown">;
+
 function loadAdapter(
 	session: { execute: DirectSessionExecutor["execute"]; close(): Promise<void> } | undefined,
 	active = ["read"],
 	platform: ComputerUsePlatform = MAC_PLATFORM,
+	cuaRepl?: TestCuaReplSession,
 ) {
 	const tools: RegisteredTool[] = [];
 	const commands: string[] = [];
@@ -167,9 +177,10 @@ function loadAdapter(
 		setActiveTools() { activeToolsChanged = true; },
 	};
 	// SAFETY: this focused adapter test implements every ExtensionAPI member the adapter uses.
-	adapter(fakePi as any, session, platform);
+	adapter(fakePi as any, session, platform, cuaRepl);
 	const tool = (method: DirectMethod) => tools.find((candidate) => candidate.name === computerUseToolName(method))!;
-	return { tools, commands, handlers, tool, activeToolsChanged: () => activeToolsChanged };
+	const replTool = (method: "js" | "js_reset") => tools.find((candidate) => candidate.name === cuaReplPiToolName(method))!;
+	return { tools, commands, handlers, tool, replTool, activeToolsChanged: () => activeToolsChanged };
 }
 
 const noUi = { notify() {} };
@@ -185,7 +196,11 @@ test("Pi registers the ten official methods as codemode tools without changing t
 		async close() { closed += 1; },
 	});
 	assert.deepEqual(commands, ["computer-use-status"]);
-	assert.deepEqual(tools.map((tool) => tool.name), COMPUTER_USE_METHODS.map(computerUseToolName));
+	assert.deepEqual(tools.map((tool) => tool.name), [
+		...COMPUTER_USE_METHODS.map(computerUseToolName),
+		cuaReplPiToolName("js"),
+		cuaReplPiToolName("js_reset"),
+	]);
 	for (const [index, method] of COMPUTER_USE_METHODS.entries()) {
 		const tool = tools[index];
 		assert.equal(tool.exposure, "codemode");
@@ -307,10 +322,11 @@ test("Pi suggests direct activation when no Computer Use entry point is active",
 	inactive.handlers.get("before_agent_start")?.({}, ctx);
 	inactive.handlers.get("before_agent_start")?.({}, ctx);
 	assert.equal(notices.length, 1);
-	assert.match(notices[0], /computer_use_<method> tools directly/);
+	assert.match(notices[0], /cua_repl_js/);
+	assert.match(notices[0], /computer_use_<method>/);
 	assert.doesNotMatch(notices[0], /\+codemode/);
 
-	for (const active of [["read", "codemode"], ["read", computerUseToolName("click")]]) {
+	for (const active of [["read", "codemode"], ["read", computerUseToolName("click")], ["read", cuaReplPiToolName("js")]]) {
 		const reachable = loadAdapter(session, active);
 		reachable.handlers.get("session_start")?.({}, ctx);
 		reachable.handlers.get("before_agent_start")?.({}, ctx);
@@ -462,9 +478,16 @@ test("Pi registers the official Windows methods on Windows hosts and passes stru
 		},
 		async close() {},
 	}, ["read"], WINDOWS_PLATFORM);
-	assert.deepEqual(tools.map((item) => item.name), WINDOWS_PLATFORM.methods.map(computerUseToolName));
-	for (const item of tools) {
+	assert.deepEqual(tools.map((item) => item.name), [
+		...WINDOWS_PLATFORM.methods.map(computerUseToolName),
+		cuaReplPiToolName("js"),
+		cuaReplPiToolName("js_reset"),
+	]);
+	for (const item of tools.filter((candidate) => candidate.namespace === WINDOWS_COMPUTER_USE_NAMESPACE)) {
 		assert.equal(item.namespace, WINDOWS_COMPUTER_USE_NAMESPACE);
+		assert.equal(item.exposure, "codemode");
+	}
+	for (const item of tools.filter((candidate) => candidate.namespace === CUA_REPL_NAMESPACE)) {
 		assert.equal(item.exposure, "codemode");
 	}
 	const structuredMethods = ["list_apps", "list_windows", "get_window", "get_window_state"];
@@ -511,4 +534,105 @@ test("Pi answers official Windows app approvals with the chosen persistence", as
 	assert.deepEqual((await ask("Allow for this session")).value, { action: "accept", content: { persist: "session" } });
 	assert.deepEqual((await ask("Decline")).value, { action: "decline" });
 	assert.deepEqual((await ask(undefined)).value, { action: "cancel" });
+});
+
+test("Pi registers cua_repl codemode tools and forwards calls, approvals and lifecycle events", async () => {
+	const calls: Array<{ method: string; args: JsonValue; options?: CuaReplCallOptions }> = [];
+	const turns: string[] = [];
+	const shutdowns: string[] = [];
+	const cuaRepl: TestCuaReplSession = {
+		async execute(method, args, options) {
+			calls.push({ method, args, options });
+			if (args.code === "fail") {
+				return {
+					content: [{ type: "text", text: "official failure" }],
+					isError: true,
+					brokerVersion: "test",
+					clientBuild: "test",
+					elicitationRequests: 0,
+				};
+			}
+			if (args.code === "elicit") {
+				const response = await options?.onElicitation?.(approvalElicitation({
+					message: "Allow Codex to use Notepad?",
+					meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_params: { app: "notepad.exe" } },
+				}));
+				return {
+					content: [{ type: "text", text: JSON.stringify(response) }],
+					isError: false,
+					brokerVersion: "test",
+					clientBuild: "test",
+					elicitationRequests: 1,
+				};
+			}
+			return {
+				content: [
+					{ type: "text", text: "state text" },
+					{ type: "image", data: "png-data", mimeType: "image/png" },
+				],
+				isError: false,
+				brokerVersion: "test",
+				clientBuild: "test",
+				elicitationRequests: 0,
+			};
+		},
+		async endTurn(hook) { turns.push(hook); return undefined; },
+		async shutdown(hook) { shutdowns.push(hook); },
+	};
+	const { tools, handlers, replTool } = loadAdapter({
+		async execute() { return { isError: false, content: [] }; },
+		async close() {},
+	}, ["read"], MAC_PLATFORM, cuaRepl);
+
+	const registered = tools.filter((tool) => tool.namespace === CUA_REPL_NAMESPACE);
+	assert.deepEqual(registered.map((tool) => tool.name), [cuaReplPiToolName("js"), cuaReplPiToolName("js_reset")]);
+	const jsTool = replTool("js");
+	const resetTool = replTool("js_reset");
+	for (const tool of registered) {
+		assert.equal(tool.exposure, "codemode");
+		assert.equal(tool.namespace, CUA_REPL_NAMESPACE);
+		assert.match(tool.promptGuidelines?.join(" ") ?? "", /cua_repl_js/);
+	}
+	const schemaSchema = z.object({
+		type: z.literal("object"),
+		properties: z.record(z.string(), z.json()),
+		required: z.array(z.string()).optional(),
+		additionalProperties: z.literal(false),
+	}).passthrough();
+	const jsParams = schemaSchema.parse(jsTool.parameters);
+	assert.deepEqual(jsParams.required, ["code"]);
+	assert.deepEqual(Object.keys(jsParams.properties).sort(), ["code", "timeout_ms", "title"]);
+	const resetParams = schemaSchema.parse(resetTool.parameters);
+	assert.deepEqual(resetParams.properties, {});
+	assert.match(CUA_REPL_NAMESPACE.instructions ?? "", /cua\.getState\(\)/);
+
+	const result = await jsTool.execute("1", { code: "await cua.getState()", title: "Inspecting" }, undefined, undefined, headlessContext);
+	assert.deepEqual(result.content, [
+		{ type: "text", text: "state text" },
+		{ type: "image", data: "png-data", mimeType: "image/png" },
+	]);
+	assert.equal(calls[0].method, "js");
+	assert.deepEqual(calls[0].args, { code: "await cua.getState()", title: "Inspecting" });
+	assert.equal(z.function().safeParse(calls[0].options?.onElicitation).success, true);
+
+	const uiContext: TestToolContext = {
+		hasUI: true,
+		ui: {
+			async select() { return "Always allow"; },
+			async editor() { throw new Error("approvals never open the editor"); },
+			notify() {},
+		},
+	};
+	const approved = await jsTool.execute("2", { code: "elicit" }, undefined, undefined, uiContext);
+	assert.deepEqual(JSON.parse(approved.content[0].text ?? "{}"), { action: "accept", content: { persist: "always" } });
+
+	await assert.rejects(jsTool.execute("3", { code: "fail" }, undefined, undefined, headlessContext), /^Error: official failure$/);
+	await resetTool.execute("4", {}, undefined, undefined, headlessContext);
+	assert.equal(calls.at(-1)?.method, "js_reset");
+
+	await handlers.get("agent_settled")?.({ aborted: false }, { ui: noUi });
+	await handlers.get("agent_settled")?.({ aborted: true }, { ui: noUi });
+	assert.deepEqual(turns, ["Stop", "Interrupt"]);
+	await handlers.get("session_shutdown")?.({}, { ui: noUi });
+	assert.deepEqual(shutdowns, ["Interrupt"]);
 });

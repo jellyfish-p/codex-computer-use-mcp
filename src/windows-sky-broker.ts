@@ -105,7 +105,7 @@ function samePath(left: string, right: string): boolean {
 }
 
 /** Authenticode is the Windows counterpart of the macOS codesign Team ID check. */
-function verifyAuthenticodeBinary(binaryPath: string, runSync: RunSync): void {
+export function verifyAuthenticodeBinary(binaryPath: string, runSync: RunSync): void {
 	const literal = binaryPath.replace(/'/g, "''");
 	// A parent PowerShell 7 process can put incompatible modules first in PSModulePath.
 	// Load Windows PowerShell's own module, without falling back to executables on PATH.

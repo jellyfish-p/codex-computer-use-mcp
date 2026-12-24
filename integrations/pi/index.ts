@@ -11,6 +11,8 @@ import {
   type ToolNamespace,
 } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
+import { CuaReplExecutor, getCuaReplToolOverrides } from "../../dist/cua-repl-service.js";
+import { cuaReplToolSpec } from "../../dist/cua-repl-tools.js";
 import { getDirectStatus } from "../../dist/direct-service.js";
 import {
   type DirectBrokerElicitationRequest,
@@ -68,6 +70,29 @@ export function computerUseNamespace(platform: ComputerUsePlatform): ToolNamespa
 
 export function computerUseToolName(method: DirectMethod): string {
   return `computer_use_${method}`;
+}
+
+export const CUA_REPL_NAMESPACE: ToolNamespace = {
+  name: "cua_repl",
+  description: "Official Codex cua_repl persistent JavaScript runtime for native app and browser UI inspection and operation.",
+  instructions: `Prefer cua_repl_js when the official Codex unified-computer-use runtime is available; the typed computer_use_<method> tools remain available as a fallback.
+
+On the first cua_repl_js call of a turn or after resetting the runtime, execute exactly one of the official API calls returned by the returned documentation, optionally assigning its result to a variable, for example:
+
+const state = await cua.getState();
+text(state);
+
+Do not add other API calls, waits, or snapshots to that first call. Read the returned documentation before continuing, and use only the APIs it describes. JavaScript variables persist across cua_repl_js calls in this session. Use cua_repl_js_reset to discard JavaScript bindings without closing apps or tabs. Each call returns text and any emitted images; inspect them before acting and stop on user cancellation or denied approval.`,
+};
+
+const cuaReplGuidelines = [
+  "Before desktop interaction, read the computer-use skill when available. Prefer cua_repl_js for native Codex computer use when the official runtime is available; typed computer_use_<method> tools remain a fallback.",
+  "On the first cua_repl_js call, or after cua_repl_js_reset, execute exactly one official API call such as await cua.getState(); do not add other API calls, waits, or snapshots. Read the returned documentation before continuing.",
+  "cua_repl_js keeps JavaScript bindings across calls. Use cua_repl_js_reset to discard bindings; it does not close apps or tabs. cua_repl ends each turn with turn_ended and releases its runtime on session shutdown.",
+];
+
+export function cuaReplPiToolName(method: "js" | "js_reset"): string {
+  return `cua_repl_${method}`;
 }
 
 const imageBlockSchema = {
@@ -316,14 +341,19 @@ export async function handleOfficialElicitation(
 }
 
 type ComputerUseSession = Pick<DirectSessionExecutor, "execute" | "close">;
+type CuaReplSession = Pick<CuaReplExecutor, "execute" | "endTurn" | "shutdown">;
 
 export default function directComputerUse(
   pi: ExtensionAPI,
   session: ComputerUseSession = new DirectSessionExecutor({ turnIdleMs: null }),
   platform: ComputerUsePlatform = hostPlatform(),
+  cuaRepl?: CuaReplSession,
 ) {
   const stateRoot = process.env.CODEX_COMPUTER_USE_HOME || path.join(getAgentDir(), "direct-computer-use");
+  const repl = cuaRepl ?? new CuaReplExecutor({ stateRoot });
   const toolNames = platform.methods.map(computerUseToolName);
+  const cuaReplToolNames = [cuaReplPiToolName("js"), cuaReplPiToolName("js_reset")];
+  const cuaReplOverrides = getCuaReplToolOverrides(stateRoot);
   const namespace = computerUseNamespace(platform);
   const openUrl = async (url: string, signal: AbortSignal | undefined): Promise<boolean> => {
     const [command, args] = process.platform === "win32"
@@ -394,18 +424,55 @@ export default function directComputerUse(
     });
   }
 
+  for (const method of ["js", "js_reset"] as const) {
+    const spec = cuaReplToolSpec(method, cuaReplOverrides);
+    pi.registerTool({
+      name: cuaReplPiToolName(method),
+      label: `Cua Repl ${method === "js" ? "JS" : "Reset"}`,
+      description: spec.description,
+      promptGuidelines: cuaReplGuidelines,
+      // SAFETY: Pi accepts standard JSON Schema objects as custom-tool parameter schemas.
+      parameters: spec.inputSchema as any,
+      exposure: "codemode",
+      namespace: CUA_REPL_NAMESPACE,
+      // SAFETY: Pi's tool annotation shape matches the official MCP annotation keys.
+      annotations: spec.annotations as any,
+      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        const args = jsonObjectSchema.parse(params);
+        const response = await repl.execute(method, args, {
+          signal,
+          onElicitation: (request) => handleOfficialElicitation(request, ctx, (url) => openUrl(url, signal)),
+        });
+        const text = response.content
+          .filter((block) => block.type !== "image")
+          .map((block) => String(block.text ?? ""))
+          .join("\n");
+        if (response.isError) throw new Error(text || "Official cua_repl returned an error");
+        const rendered = await toPiContent(response.content);
+        const details: JsonObject = {};
+        if (rendered.fullOutputPath) details.fullOutputPath = rendered.fullOutputPath;
+        return { content: rendered.content, details };
+      },
+    });
+  }
+
   let reachabilityChecked = false;
   pi.on("session_start", () => { reachabilityChecked = false; });
   pi.on("before_agent_start", (_event, ctx) => {
     if (reachabilityChecked) return;
     reachabilityChecked = true;
     const active = pi.getActiveTools();
-    if (active.includes("codemode") || toolNames.some((name) => active.includes(name))) return;
+    if (active.includes("codemode") || [...toolNames, ...cuaReplToolNames].some((name) => active.includes(name))) return;
     ctx.ui.notify(
-      "Computer Use tools are not active. Add the computer_use_<method> tools directly to defaultTools in settings.json (see README). Codemode is optional.",
+      "Computer Use tools are not active. Add cua_repl_js/cua_repl_js_reset or computer_use_<method> to defaultTools in settings.json (see README) or enable codemode.",
       "warning",
     );
   });
-  pi.on("agent_settled", () => session.close());
-  pi.on("session_shutdown", () => session.close());
+  pi.on("agent_settled", (event) => {
+    void session.close().catch(() => undefined);
+    void repl.endTurn(event.aborted ? "Interrupt" : "Stop").catch(() => undefined);
+  });
+  pi.on("session_shutdown", async () => {
+    await Promise.allSettled([session.close(), repl.shutdown("Interrupt")]);
+  });
 }

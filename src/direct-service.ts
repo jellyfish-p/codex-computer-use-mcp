@@ -10,6 +10,7 @@ import {
 	type DirectBrokerElicitationResponse,
 	type DirectBrokerResult,
 } from "./direct-broker.ts";
+import { getCuaReplStatus, type CuaReplStatus } from "./cua-repl-service.ts";
 import { hostPlatform, type ComputerUsePlatform } from "./platform.ts";
 import type { DirectMethod, DirectToolArguments, JsonObject, JsonValue } from "./tools.ts";
 
@@ -171,6 +172,7 @@ interface DirectStatus extends JsonObject {
 	clientBuild?: string;
 	codexPath?: string;
 	methods: DirectMethod[];
+	cuaRepl: CuaReplStatus;
 }
 
 export function getDirectStatus(stateRoot = defaultStateRoot(), platform = hostPlatform()): DirectStatus {
@@ -181,6 +183,7 @@ export function getDirectStatus(stateRoot = defaultStateRoot(), platform = hostP
 		permissionMode: "no-permissions",
 		brokerVerified: false,
 		methods: [...platform.methods],
+		cuaRepl: getCuaReplStatus(stateRoot),
 	};
 	try {
 		const verification = platform.verify(status.configPath);

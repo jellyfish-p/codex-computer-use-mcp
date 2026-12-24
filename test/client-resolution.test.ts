@@ -208,7 +208,7 @@ test("rejects a config file whose path is not a string", async () => {
 	try {
 		const configPath = path.join(root, "config.json");
 		await writeFile(configPath, JSON.stringify({ codexPath: 7 }));
-		assert.throws(() => resolveOfficialCodex({ configPath, runSync: signedBy() }), /must set "codexPath" and "computerUseAppPath", when present, to path strings/);
+		assert.throws(() => resolveOfficialCodex({ configPath, runSync: signedBy() }), /must set "codexPath", "computerUseAppPath" and "cuaReplConfigPath", when present, to path strings/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

@@ -120,7 +120,8 @@ jobs:
           cat > release-notes.md <<'EOF'
           This fork is published as `@jellyfish-p/codex-computer-use-mcp`; the CLI command and Computer Use tools retain their original names.
 
-          - Pi-managed Windows helper turns remain open across pauses, with task-end, cancellation and failure cleanup. MCP retains its idle fallback.
+          - Native Codex `cua_repl` runtime support: Pi exposes `cua_repl_js` and `cua_repl_js_reset`; MCP exposes `js`, `js_reset` and `turn_ended`. The adapter launches the verified official `node_repl` stdio server from the unified-computer-use plugin, preserves turn metadata and persistent JavaScript bindings, forwards official elicitations, and cleans up its process tree.
+          - Typed `computer_use_<method>` tools remain as the fallback, including Pi-managed Windows helper turns that stay open across pauses with task-end, cancellation and failure cleanup.
           - Includes the original Pi Computer Use skill, platform references, direct-tool guidance and official Windows mouse-button aliases.
           - CI checks, tests and packages on Windows with Node.js 24. Native desktop acceptance tests are excluded from CI.
           - npm and GitHub use the same checked archive. SHA-256 and SHA-512 integrity are recorded in build-manifest.json.

@@ -1,8 +1,8 @@
 # Codex Computer Use MCP
 
-Expose OpenAI's official signed Computer Use tools for macOS and Windows directly to Pi and MCP clients. The calling agent chooses each method and its arguments. This package runs no nested model and generates no action plan.
+Expose OpenAI's official Computer Use surfaces for macOS and Windows directly to Pi and MCP clients. The preferred path runs the official Codex `unified-computer-use` `cua_repl` runtime — the same signed `node_repl` JavaScript runtime with the `cua` object, persistent bindings, official approvals and turn semantics. The typed `computer_use_<method>` tools remain available as a fallback. The calling agent chooses each method and its arguments. This package runs no nested model and generates no action plan.
 
-OpenAI does not produce or endorse this independent project. It relies on an experimental app-server API and installed ChatGPT components that may change.
+OpenAI does not produce or endorse this independent project. It relies on official Codex plugins, app-server APIs and installed ChatGPT/Codex components that may change.
 
 This fork uses the npm name `@jellyfish-p/codex-computer-use-mcp`. The unscoped `codex-computer-use-mcp` package belongs to the [upstream project](https://github.com/tmustier/codex-computer-use-mcp). The original author and MIT license are retained; the CLI command remains `codex-computer-use-mcp`.
 
@@ -22,9 +22,11 @@ macOS Screen Recording, Accessibility and TCC controls still apply.
 On Windows:
 
 - an interactive desktop session
-- the official ChatGPT (Codex) Windows app with Computer Use enabled, which installs the `@oai/sky` runtime under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\`
+- the official ChatGPT/Codex Windows app with the `unified-computer-use` plugin enabled, which installs the `cua_node` runtime under the app's `resources\cua_node\` directory and writes `%USERPROFILE%\.codex\plugins\cache\openai-bundled\unified-computer-use\<version>\.mcp.json`
+- for native-app and browser control through `cua_repl`, the running ChatGPT/Codex desktop process that provides the `\\.\pipe\codex-computer-use-*` native pipe; the adapter discovers a live pipe when refreshing the retained runtime
+- for the typed fallback only, the older signed `@oai/sky` runtime under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\`
 
-Windows Computer Use asks for approval the first time an app is used. The adapter forwards that official request to Pi or the MCP client; it adds no prompts of its own.
+Computer Use asks for approval the first time an app is used. The adapter forwards that official request to Pi or the MCP client; it adds no prompts of its own. Browser control additionally needs the official Codex browser host; without it `cua` browser methods report the official browser-access error while the rest of the runtime remains usable.
 
 ## Pi
 
@@ -36,21 +38,37 @@ pi install npm:@jellyfish-p/codex-computer-use-mcp@latest
 
 To opt into Windows previews instead, use `pi install npm:@jellyfish-p/codex-computer-use-mcp@windows-preview`. Source checkouts and downloaded archives also work without an npm publication. When switching from the old unscoped or local package, remove that old Pi package registration first to avoid registering the same tools twice.
 
-The extension registers the official Computer Use methods of the host platform as Pi tools named `computer_use_<method>`. **Codemode is optional:** Pi can declare these tools directly to the model when you activate them. The extension preserves Pi's `codemode` exposure for optional composition, but does not require a script executor or change the active tool set itself.
+The extension registers the official `cua_repl` tools as Pi tools named `cua_repl_js` and `cua_repl_js_reset`, plus the typed `computer_use_<method>` tools as a fallback. **Codemode is optional:** Pi can declare these tools directly to the model when you activate them. The extension preserves Pi's `codemode` exposure for optional composition, but does not require a script executor or change the active tool set itself.
 
 ### Included skill
 
-The package includes an original [`computer-use` skill](skills/computer-use/SKILL.md), registered through `pi.skills` and shipped with Windows and macOS references. Pi advertises it for desktop interaction; use `/skill:computer-use` to load it explicitly. It covers target selection, input focus, observe–act–verify, stale references and recovery using this adapter's tools, not Codex's `node_repl`.
+The package includes an original [`computer-use` skill](skills/computer-use/SKILL.md), registered through `pi.skills` and shipped with Windows and macOS references. Pi advertises it for desktop interaction; use `/skill:computer-use` to load it explicitly. It covers the native `cua_repl` first-call and persistent-binding rules, target selection, input focus, observe–act–verify, stale references, recovery and the typed fallback.
 
 Active Computer Use tools also contribute short prompt guidelines, so direct-tool sessions receive the basic workflow without reading codemode namespace instructions. The skill and guidelines do not activate tools, add permission gates or replace official approvals. Installing or reloading the package discovers the skill unless you have disabled it in Pi's resource settings.
 
+### Native `cua_repl` runtime
+
+When the official unified plugin is installed, use `cua_repl_js` for computer and browser work. It launches the verified official `node_repl` stdio server from the newest `unified-computer-use` plugin cache and exposes the `cua` API plus a persistent JavaScript REPL. This is the same runtime contract used by Codex: the first call returns the live `cua` documentation and expects exactly one documented API call, bindings persist across later calls and turns, `cua_repl_js_reset` discards bindings without closing apps or tabs, and `cua_repl_js` returns official text and image blocks.
+
+```js
+// First call: exactly one documented API call, optionally assigned.
+var state = await cua.getState();
+
+// Later call: bindings from the first call are still available.
+await nodeRepl.write(state);
+```
+
+The adapter supplies `x-codex-turn-metadata` to official calls, issues `turn_ended` with `Stop` or `Interrupt` when Pi settles or shuts down, and forwards official approval elicitations to Pi. The runtime is kept across Pi turns in the same session and closed when the Pi session shuts down. Use `cua_repl_js_reset` rather than restarting Pi when only JavaScript state needs clearing. If the plugin or runtime is unavailable, the typed `computer_use_<method>` tools remain usable; `/computer-use-status` reports both paths.
+
 ### Direct calls without codemode
 
-On Windows, add these entries to `defaultTools` in `~/.pi/agent/settings.json` (merge with any existing entries):
+On Windows, add these entries to `defaultTools` in `~/.pi/agent/settings.json` (merge with any existing entries). Keep `cua_repl_js`/`cua_repl_js_reset` first for the native runtime; the typed methods are the fallback:
 
 ```json
 {
   "defaultTools": [
+    "+cua_repl_js",
+    "+cua_repl_js_reset",
     "+computer_use_list_apps",
     "+computer_use_list_windows",
     "+computer_use_get_window",
@@ -68,13 +86,13 @@ On Windows, add these entries to `defaultTools` in `~/.pi/agent/settings.json` (
 }
 ```
 
-The `+` entries keep your existing default tools. Restart Pi or use `/reload`, then ask it to call `computer_use_list_apps` or `computer_use_list_windows` directly. Screenshots and text are returned in the tool result; no script or `image()` call is needed. On macOS, activate its ten `computer_use_<method>` tools instead; `/computer-use-status` lists the platform methods.
+The `+` entries keep your existing default tools. Restart Pi or use `/reload`, then ask it to call `cua_repl_js` or the typed fallback methods directly. Screenshots, text and images are returned in the tool result; no script or `image()` call is needed. On macOS, activate `cua_repl_js`/`cua_repl_js_reset` and optionally the ten `computer_use_<method>` fallback tools; `/computer-use-status` lists the platform methods and both runtime statuses.
 
 ### Optional script composition
 
-If you prefer scripts, enable Pi's built-in codemode with `pi --tools +codemode`. The following examples are optional, not required for direct calls.
+If you prefer scripts, enable Pi's built-in codemode with `pi --tools +codemode`. The following examples are optional, not required for direct calls. `cua_repl_js` itself is a persistent JavaScript runtime, so the typed examples below are the fallback path; with codemode, call `tools.cua_repl_js({ code, title })` to use the native runtime.
 
-On macOS these are the ten app-server methods, such as `computer_use_get_app_state` and `computer_use_click`:
+On macOS these are the ten typed app-server methods, such as `computer_use_get_app_state` and `computer_use_click`:
 
 ```js
 const state = await tools.computer_use_get_app_state({ app: "TextEdit" });
@@ -95,11 +113,11 @@ text(apps);
 // Inspect the inventory and choose the task-specific window; do not assume windows[0].
 ```
 
-Pass the chosen returned window unchanged to `tools.computer_use_get_window_state({ window, include_text: true })`, emit its tree with `text()` and its images with `image()`, and inspect the output before choosing a state-dependent action. Verify input focus before typing and refresh after acting. In codemode, use `store()` / `load()` for small JSON references across scripts; these are not a persistent Node REPL and saved references can become stale.
+Pass the chosen returned window unchanged to `tools.computer_use_get_window_state({ window, include_text: true })`, emit its tree with `text()` and its images with `image()`, and inspect the output before choosing a state-dependent action. Verify input focus before typing and refresh after acting. In codemode, typed-tool context uses `store()` / `load()` for small JSON references across scripts; those references can become stale, unlike native `cua_repl_js` JavaScript bindings.
 
 `computer_use_list_apps` resolves to `{ apps }`, `computer_use_list_windows` to `{ windows }`, `computer_use_get_window` to `{ window }` and `computer_use_get_window_state` to `{ window, accessibility, screenshots }`. These adapt the native arrays/window and screenshot URLs into tool-friendly values; each screenshot carries an `image` block for `image()`. Other methods resolve to `ok`. The first use of an app raises the official approval request, which Pi shows as a selection between a session-only and a permanent approval. Any call opens the retained helper session, which is closed when the agent settles.
 
-Use `/computer-use-status` to inspect the installed component and transport status.
+Use `/computer-use-status` to inspect both the native `cua_repl` runtime and the typed fallback transport status. `codex-computer-use-mcp --status` prints the same JSON.
 
 To run a source checkout:
 
@@ -113,7 +131,7 @@ Loading the package directory includes its skill. Loading only `integrations/pi/
 
 ## MCP
 
-Running the package binary starts a stdio MCP server with the same platform methods and `computer_use_status`:
+Running the package binary starts a stdio MCP server with the same typed platform methods, the native `cua_repl` methods `js`, `js_reset` and `turn_ended`, and `computer_use_status`:
 
 ```bash
 npx @jellyfish-p/codex-computer-use-mcp@latest
@@ -137,11 +155,17 @@ Example Pi MCP configuration:
 
 ## Behaviour
 
-The adapter has one mode. Pi and MCP both expose the official methods of the host platform as typed tools; Pi gives them `codemode` exposure. Both are available without wrapper permission prompts. It adds no app allowlist, action gate, intent classifier, selector rewrite or focus policy. App-server uses Codex Full access. The adapter forwards any elicitation that the official host still emits.
+Pi and MCP expose two official surfaces: the native `cua_repl` runtime (`cua_repl_js`/`cua_repl_js_reset` in Pi; `js`/`js_reset`/`turn_ended` over MCP) and the typed `computer_use_<method>` methods of the host platform. Pi gives both `codemode` exposure. Both are available without wrapper permission prompts. The adapter adds no app allowlist, action gate, intent classifier, selector rewrite or focus policy. The typed app-server path uses Codex Full access. The adapter forwards any elicitation that the official host still emits.
 
-On macOS, production calls require verified OpenAI-signed app-server and Computer Use binaries with Team ID `2DC432GLL2`. The adapter uses an isolated, credential-free app-server context. It rejects any model-turn activity. Calls after `get_app_state` reuse the signed session, preserving element identifiers and official app state.
+### Native `cua_repl` transport
 
-On Windows tools run through the `@oai/sky` JavaScript client rather than the macOS app-server MCP transport. That client runs the signed `codex-computer-use.exe` helper over stdio; the helper uses the verified Codex binary for its own authentication, without starting a model turn. The adapter loads that official client from the installed runtime after verifying the helper's Authenticode signature (status `Valid`, signer `OpenAI OpCo, LLC`) and its canonical location. The official client receives app-approval requests from the helper and expects a `node_repl` host to answer them; the adapter provides only that host surface and forwards each request as an elicitation. The host owns approval memory, as in Codex: a session approval is remembered for the lifetime of the Pi or MCP server process, and an "always" approval is written to `windows-approvals.json` in the state directory (mode 0600). Both map the call's target — the window's `app` field or `launch_app`'s `app` — to the helper's own app id, which is what later requests are marked with; delete the file to forget permanent approvals. Any call opens the retained helper session; closing it ends the helper process.
+The adapter reads the newest enabled `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` (or `cuaReplConfigPath` from `config.json`), verifies the canonical `node_repl` command plus configured `node.exe`, `codex.exe` and `@oai/sky` helper with the same OpenAI signer checks as the typed transport, and launches it as an MCP stdio server. It forwards the plugin's official `--require-browser-access` argument and official environment, inherits only a small baseline environment plus the plugin's declared `env_vars`, and checks the live `\\.\pipe\codex-computer-use-*` name before starting. The runtime is retained across calls and turns; changing the plugin config invalidates the retained session on the next call.
+
+Each call carries `_meta["x-codex-turn-metadata"]` with `thread_id`, `session_id` and `turn_id` (or the caller's exact MCP `_meta`). The MCP server exposes the same `js`, `js_reset` and `turn_ended` tool schemas as official Codex and accepts an external client's `turn_ended` with its own session/turn ids; the official `node_repl` server applies its 25,000-token JS output setting. Pi sends `turn_ended` automatically with `Stop` when the agent settles and `Interrupt` on cancellation or shutdown. Official form and URL elicitations (including Windows app approvals) are relayed through the existing Pi or MCP elicitation channel; no wrapper prompt is added. Closing the runtime kills its process tree, including `taskkill /T /F` on Windows, and tool errors keep the JavaScript kernel alive whereas transport failures dispose it.
+
+On macOS, typed production calls require verified OpenAI-signed app-server and Computer Use binaries with Team ID `2DC432GLL2`. The adapter uses an isolated, credential-free app-server context. It rejects any model-turn activity. Calls after `get_app_state` reuse the signed session, preserving element identifiers and official app state.
+
+The typed Windows fallback runs through the `@oai/sky` JavaScript client rather than the macOS app-server MCP transport. That client runs the signed `codex-computer-use.exe` helper over stdio; the helper uses the verified Codex binary for its own authentication, without starting a model turn. The adapter loads that official client from the installed runtime after verifying the helper's Authenticode signature (status `Valid`, signer `OpenAI OpCo, LLC`) and its canonical location. The official client receives app-approval requests from the helper and expects a `node_repl` host to answer them; the adapter provides only that host surface and forwards each request as an elicitation. The host owns approval memory, as in Codex: a session approval is remembered for the lifetime of the Pi or MCP server process, and an "always" approval is written to `windows-approvals.json` in the state directory (mode 0600). Both map the call's target — the window's `app` field or `launch_app`'s `app` — to the helper's own app id, which is what later requests are marked with; delete the file to forget permanent approvals. Any call opens the retained helper session; closing it ends the helper process.
 
 While a helper turn is open, Computer Use shows its "ChatGPT is using your computer" overlay and holds the mouse and keyboard; element indexes from `get_window_state` are valid only within that turn and can become stale sooner when the UI changes. Pi owns the task lifecycle: it keeps the turn open across model thinking and pauses between calls, then closes the session when the agent settles (including cancellation) or the Pi session shuts down. Request timeouts and failures still clean up the helper. Long-running Pi tasks can therefore hold the desktop longer; pressing Esc cancels the current turn at any time.
 
@@ -155,18 +179,21 @@ Audit records contain bounded metadata. They exclude arguments, app content, scr
 
 By default the adapter uses the Codex app-server at `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`, falling back to `/Applications/ChatGPT.app/Contents/Resources/codex` on older ChatGPT builds. It uses the Computer Use app at `~/.codex/computer-use/Codex Computer Use.app`, falling back to the copy bundled in older ChatGPT builds.
 
-When ChatGPT is installed elsewhere or moves these files, set either path in `config.json` in the state directory:
+When ChatGPT/Codex is installed elsewhere or moves these files, set the paths in `config.json` in the state directory:
 
 ```json
 {
   "codexPath": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-  "computerUseAppPath": "/Users/me/.codex/computer-use/Codex Computer Use.app"
+  "computerUseAppPath": "/Users/me/.codex/computer-use/Codex Computer Use.app",
+  "cuaReplConfigPath": "/Users/me/.codex/plugins/cache/openai-bundled/unified-computer-use/26.1218.51550/.mcp.json"
 }
 ```
 
-On Windows the adapter uses the newest `@oai/sky` package under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\<runtime>\bin\node_modules\@oai\sky` and the newest signed `codex.exe` under `%LOCALAPPDATA%\OpenAI\Codex\bin\<runtime>`. Set `computerUseAppPath` to another verified `@oai/sky` package or `codexPath` to another verified Codex binary.
+For native `cua_repl`, the adapter discovers the newest enabled `%USERPROFILE%\.codex\plugins\cache\openai-bundled\unified-computer-use\<version>\.mcp.json` on Windows (or `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` on macOS) unless `cuaReplConfigPath` is set. It uses the config's verified `node_repl` command, arguments, `enabled_tools`, environment and timeout settings, and checks for a live `\\.\pipe\codex-computer-use-*` native pipe when the configured pipe is gone.
 
-The adapter reads this file when it starts each Computer Use session, so changes apply without restarting Pi or the MCP server. Configured binaries must pass the same OpenAI signature checks. When a component is missing, the error lists the paths checked and the config file to edit. `/computer-use-status` and `codex-computer-use-mcp --status` show the platform, the config path and the current error.
+For the typed Windows fallback, the adapter uses the newest `@oai/sky` package under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\<runtime>\bin\node_modules\@oai\sky` and the newest signed `codex.exe` under `%LOCALAPPDATA%\OpenAI\Codex\bin\<runtime>`. Set `computerUseAppPath` to another verified `@oai/sky` package or `codexPath` to another verified Codex binary.
+
+The adapter reads this file when it starts a Computer Use session, and the `cua_repl` runtime checks the plugin config fingerprint before reusing its retained session, so changes apply without restarting Pi or the MCP server. Configured binaries must pass the same OpenAI signature checks. When a component is missing, the error lists the paths checked and the config file to edit. `/computer-use-status` and `codex-computer-use-mcp --status` show the platform, the config path and both runtime statuses, including the current error.
 
 Pi limits returned text to 50KB or 2,000 lines. When text exceeds that limit, the complete text is written to a mode-0600 file in a private directory under `/tmp`. Images are returned directly and are never spilled to disk.
 
@@ -180,7 +207,7 @@ npm test
 npm run build
 ```
 
-`npm test` includes one live call through the signed component of the host platform (`list_apps`); the other platform's transport tests are skipped. `npm run test:ci` skips those live calls, so it can run without ChatGPT/Codex installed. SDK tests also verify that both platforms' tools can be activated and called with no codemode extension registered.
+`npm test` includes live read-only checks through the signed components of the host platform: the official `cua_repl` `cua.getState()` flow and the typed `list_apps` helper call. Other platform transport tests are skipped. `npm run test:ci` skips all `official signed` live tests, so it can run without ChatGPT/Codex installed. SDK tests also verify that both platforms' tools can be activated and called with no codemode extension registered.
 
 The development-only Pi dependency pins an older Undici. The scoped `overrides` entry upgrades it to a patched version; it does not modify the user's installed Pi.
 

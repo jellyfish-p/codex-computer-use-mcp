@@ -31,11 +31,15 @@ test("stdio MCP exposes the Computer Use tools and status", async () => {
 	try {
 		// Tool discovery and status must work on CI without an installed desktop runtime.
 		const missingComponent = path.join(stateRoot, "missing-component");
-		await writeFile(path.join(stateRoot, "config.json"), JSON.stringify({ computerUseAppPath: missingComponent }));
+		const missingCuaReplConfig = path.join(stateRoot, "missing-cua-repl.mcp.json");
+		await writeFile(path.join(stateRoot, "config.json"), JSON.stringify({
+			computerUseAppPath: missingComponent,
+			cuaReplConfigPath: missingCuaReplConfig,
+		}));
 		await client.connect(transport);
 		assert.deepEqual(client.getServerVersion(), { name: "codex-computer-use-mcp", version: packageVersion });
 		const listed = await client.listTools();
-		assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [...platform.methods, "computer_use_status"].sort());
+		assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [...platform.methods, "js", "js_reset", "turn_ended", "computer_use_status"].sort());
 		for (const method of platform.methods) {
 			const tool = listed.tools.find((item) => item.name === method);
 			assert.deepEqual(tool, {
@@ -54,11 +58,25 @@ test("stdio MCP exposes the Computer Use tools and status", async () => {
 			methods: z.array(z.string()),
 			brokerVerified: z.boolean(),
 			brokerError: z.string(),
+			cuaRepl: z.object({ available: z.boolean() }).passthrough(),
 		}).passthrough().parse(statusResult.structuredContent);
 		assert.deepEqual(status.methods, [...platform.methods]);
 		assert.equal(status.brokerVerified, false);
 		assert.match(status.brokerError, /was not found/);
 		assert.ok(status.brokerError.includes(missingComponent));
+		assert.equal(status.cuaRepl.available, false);
+		assert.ok(String(status.cuaRepl.error).includes(missingCuaReplConfig));
+
+		const missingRuntime = await client.callTool({ name: "js", arguments: { code: "await cua.getState()" } });
+		assert.equal(missingRuntime.isError, true);
+		assert.match(JSON.stringify(missingRuntime.content), /Official cua_repl config was not found/);
+		const missingReset = await client.callTool({ name: "js_reset", arguments: {} });
+		assert.equal(missingReset.isError, true);
+		const idleEnd = await client.callTool({
+			name: "turn_ended",
+			arguments: { hook_event_name: "Stop", session_id: "s", turn_id: "t" },
+		});
+		assert.equal(idleEnd.isError, false);
 	} finally {
 		await client.close().catch(() => undefined);
 		await rm(stateRoot, { recursive: true, force: true });
