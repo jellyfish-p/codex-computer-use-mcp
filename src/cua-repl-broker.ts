@@ -374,6 +374,7 @@ function configFileFingerprint(info: ConfigFileInfo): string {
 
 /** Resolve and signature-verify the official cua_repl stdio server configuration. */
 export function resolveOfficialCuaReplConfig(options: CuaReplBrokerOptions = {}): ResolvedCuaReplConfig {
+	if (options.testConfig) return options.testConfig;
 	const info = findOfficialCuaReplConfig(options);
 	const { server, enabled } = readCuaReplServerConfig(info.configPath);
 	if (!enabled) throw new BrokerVerificationError(`Official cua_repl at ${info.configPath} is disabled`);
@@ -397,7 +398,6 @@ export function resolveOfficialCuaReplConfig(options: CuaReplBrokerOptions = {})
 		toolTimeoutMs: server.tool_timeout_sec === undefined ? undefined : Math.round(server.tool_timeout_sec * 1000),
 		overrides: parseToolOverrides(server),
 	};
-	if (options.testConfig) return options.testConfig;
 	verifyCuaReplConfig(config, options.runSync ?? ((command, args) => spawnSync(command, args, { encoding: "utf8", timeout: 20_000 })));
 	return config;
 }
