@@ -65,6 +65,12 @@ interface NpmResult {
 
 type RunNpm = (args: string[], cwd: string) => NpmResult;
 const registry = "https://registry.npmjs.org/";
+const registryPollAttempts = 100;
+const registryPollIntervalMs = 5_000;
+
+function wait(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
 
 function runNpm(args: string[], cwd: string): NpmResult {
 	// Arguments are fixed flags, validated versions and the build's basename, never free-form shell input.
@@ -79,7 +85,13 @@ function runNpm(args: string[], cwd: string): NpmResult {
 }
 
 /** Publishing uses the tested archive, not a rebuild or a lifecycle script on the release runner. */
-export function publishArtifact(directory: string, tag: string, commit: string, npm: RunNpm = runNpm): "published" | "already-published" {
+export function publishArtifact(
+	directory: string,
+	tag: string,
+	commit: string,
+	npm: RunNpm = runNpm,
+	sleep: (ms: number) => void = wait,
+): "published" | "already-published" {
 	const artifact = verifyArtifact(directory, tag, commit);
 	const existing = npm(["view", `${artifact.name}@${artifact.version}`, "dist.integrity", "--json", "--registry", registry], directory);
 	if (existing.status === 0) {
@@ -91,11 +103,17 @@ export function publishArtifact(directory: string, tag: string, commit: string, 
 	if (code !== "E404") throw new Error(`npm registry lookup failed: ${existing.stderr}`);
 	const result = npm(["publish", `./${artifact.filename}`, "--access", "public", "--tag", artifact.plan.npmTag, "--provenance", "--registry", registry], directory);
 	if (result.status !== 0) throw new Error(`npm publication failed: ${result.stderr}`);
-	const published = npm(["view", `${artifact.name}@${artifact.version}`, "dist.integrity", "--json", "--registry", registry], directory);
-	if (published.status !== 0 || published.stdout.trim() !== JSON.stringify(artifact.integrity)) {
-		throw new Error(`npm publish exited ${result.status} but ${artifact.name}@${artifact.version} was not visible in the registry: ${result.stdout}${result.stderr}${published.stderr}`);
+	for (let attempt = 0; attempt < registryPollAttempts; attempt += 1) {
+		const published = npm(["view", `${artifact.name}@${artifact.version}`, "dist.integrity", "--json", "--registry", registry], directory);
+		if (published.status === 0) {
+			if (published.stdout.trim() !== JSON.stringify(artifact.integrity)) {
+				throw new Error(`${artifact.name}@${artifact.version} was published with different content`);
+			}
+			return "published";
+		}
+		if (attempt + 1 < registryPollAttempts) sleep(registryPollIntervalMs);
 	}
-	return "published";
+	throw new Error(`npm publish exited ${result.status} but ${artifact.name}@${artifact.version} was not visible in the registry: ${result.stdout}${result.stderr}`);
 }
 
 function main(): void {

@@ -110,7 +110,19 @@ test("release retries skip only identical published content and stop on registry
 			return published
 				? { status: 1, stdout: "", stderr: "still missing" }
 				: { status: 1, stdout: '{"error":{"code":"E404"}}', stderr: "not found" };
-		}), /was not visible in the registry/);
+		}, () => {}), /was not visible in the registry/);
+		let polls = 0;
+		let sleeps = 0;
+		const delayed = publishArtifact(directory, "v0.6.2-windows.4", "verified-commit", (args) => {
+			if (args[0] === "publish") return { status: 0, stdout: "published", stderr: "" };
+			polls += 1;
+			return polls < 3
+				? { status: 1, stdout: '{"error":{"code":"E404"}}', stderr: "not found" }
+				: { status: 0, stdout: JSON.stringify(manifest.integrity), stderr: "" };
+		}, () => { sleeps += 1; });
+		assert.equal(delayed, "published");
+		assert.equal(polls, 3);
+		assert.equal(sleeps, 1);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
