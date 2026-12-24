@@ -534,6 +534,26 @@ test("Pi answers official Windows app approvals with the chosen persistence", as
 	assert.deepEqual((await ask("Allow for this session")).value, { action: "accept", content: { persist: "session" } });
 	assert.deepEqual((await ask("Decline")).value, { action: "decline" });
 	assert.deepEqual((await ask(undefined)).value, { action: "cancel" });
+
+	const nativeRequest = {
+		mode: "form" as const,
+		message: "Allow Codex to use Paint?",
+		requestedSchema: { type: "object", properties: {} },
+		_meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_params: { app: "mspaint.exe" } },
+	};
+	let nativeTitle = "";
+	let nativeOptions: string[] = [];
+	const nativeResponse = await handleOfficialElicitation(nativeRequest, {
+		hasUI: true,
+		ui: {
+			async select(title, options) { nativeTitle = title; nativeOptions = options; return "Always allow"; },
+			async editor() { throw new Error("native approvals never open the editor"); },
+			notify() {},
+		},
+	}, async () => false);
+	assert.equal(nativeTitle, "Allow Codex to use Paint?");
+	assert.deepEqual(nativeOptions, ["Allow for this session", "Always allow", "Decline", "Cancel"]);
+	assert.deepEqual(nativeResponse, { action: "accept", content: { persist: "always" } });
 });
 
 test("Pi registers cua_repl codemode tools and forwards calls, approvals and lifecycle events", async () => {

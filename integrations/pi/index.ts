@@ -275,13 +275,21 @@ const approvalPersistLabels = new Map([
 const approvalSchema = z.object({
   properties: z.object({ persist: z.object({ enum: z.array(z.string().min(1)).min(1) }) }),
 });
+const approvalMetaPersistSchema = z.object({
+  persist: z.union([
+    z.array(z.string().min(1)).min(1),
+    z.string().min(1).transform((value) => [value]),
+  ]),
+});
 
-/** The Windows helper asks the host to approve each app; the answer carries the chosen persistence. */
+/** Official approvals carry persistence either in the schema or in `_meta.persist`. */
 function approvalPersistOptions(request: DirectBrokerElicitationRequest): string[] | undefined {
   const meta = jsonObjectSchema.safeParse(request._meta);
   if (!meta.success || meta.data.codex_approval_kind === undefined) return undefined;
   const schema = approvalSchema.safeParse(request.requestedSchema);
-  return schema.success ? schema.data.properties.persist.enum : undefined;
+  if (schema.success) return schema.data.properties.persist.enum;
+  const metaPersist = approvalMetaPersistSchema.safeParse(meta.data);
+  return metaPersist.success ? metaPersist.data.persist : undefined;
 }
 
 export async function handleOfficialElicitation(
