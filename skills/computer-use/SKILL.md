@@ -18,6 +18,8 @@ Prefer the native `cua_repl` runtime when `cua_repl_js` is available. Use the ty
 - Use only APIs described in the returned documentation. Inspect emitted text and images after each observation, then choose one state-dependent action. Many mutating calls return documentation or state; do not wrap those results in extra writes.
 - The adapter forwards official approval requests (including Windows app approvals) to Pi. It adds no wrapper prompt; if the user declines or cancels, stop the affected operation. Never repeat a denied action.
 - The runtime ends the official turn automatically when Pi settles or shuts down. If a transport error occurs, the runtime may be recreated on the next call; re-observe the UI and reacquire variables before acting.
+- Browser access uses the Codex browser host when its per-session `BROWSER_USE_ACCESS_*` environment is present, and otherwise falls back to local-extension mode automatically (`browserAccess: "local-extension"` in `/computer-use-status`). Local-extension mode requires a supported Chromium browser (such as Microsoft Edge or Google Chrome) running with the official ChatGPT/Codex browser extension enabled.
+- If `cua.getState().browsers` is empty and the user wants browser work, wait briefly and retry once. If it stays empty, use the official launch approval flow to open the installed supported browser — for example `await cua.computer.launch_app({ app: "MSEdge" })` on Windows or `await cua.computer.launch_app({ app: "Google Chrome" })` on macOS — then call `cua.getState()` again after it starts. Do not install or repair the browser extension or native-messaging host yourself; if browser access remains unavailable, report that plainly.
 
 ## Typed fallback
 

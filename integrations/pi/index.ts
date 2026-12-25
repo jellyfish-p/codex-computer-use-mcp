@@ -82,13 +82,16 @@ On the first cua_repl_js call of a turn or after resetting the runtime, execute 
 const state = await cua.getState();
 text(state);
 
-Do not add other API calls, waits, or snapshots to that first call. Read the returned documentation before continuing, and use only the APIs it describes. JavaScript variables persist across cua_repl_js calls in this session. Use cua_repl_js_reset to discard JavaScript bindings without closing apps or tabs. Each call returns text and any emitted images; inspect them before acting and stop on user cancellation or denied approval.`,
+Do not add other API calls, waits, or snapshots to that first call. Read the returned documentation before continuing, and use only the APIs it describes. JavaScript variables persist across cua_repl_js calls in this session. Use cua_repl_js_reset to discard JavaScript bindings without closing apps or tabs. Each call returns text and any emitted images; inspect them before acting and stop on user cancellation or denied approval.
+
+Browser access automatically uses the Codex browser host when its per-session BROWSER_USE_ACCESS_* environment is present and otherwise uses the official local browser-extension backend. In local-extension mode a supported Chromium browser with the official browser extension must be running. If cua.getState().browsers is empty and browser work is needed, use the official approval flow with cua.computer.launch_app (for example { app: "MSEdge" } on Windows), wait briefly, then refresh cua.getState(). Do not install or repair the browser extension or native host yourself; report unavailable browser access plainly.`,
 };
 
 const cuaReplGuidelines = [
   "Before desktop interaction, read the computer-use skill when available. Prefer cua_repl_js for native Codex computer use when the official runtime is available; typed computer_use_<method> tools remain a fallback.",
   "On the first cua_repl_js call, or after cua_repl_js_reset, execute exactly one official API call such as await cua.getState(); do not add other API calls, waits, or snapshots. Read the returned documentation before continuing.",
   "cua_repl_js keeps JavaScript bindings across calls. Use cua_repl_js_reset to discard bindings; it does not close apps or tabs. cua_repl ends each turn with turn_ended and releases its runtime on session shutdown.",
+  "Browser access falls back to the local official browser extension when the Codex browser-host environment is absent. If cua.getState().browsers is empty and browser work is needed, request the installed supported browser through cua.computer.launch_app (official approval), wait briefly, then refresh. Do not install or repair the browser extension or native host yourself; report unavailable browser access plainly.",
 ];
 
 export function cuaReplPiToolName(method: "js" | "js_reset"): string {

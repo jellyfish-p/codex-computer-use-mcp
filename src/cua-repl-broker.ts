@@ -18,6 +18,12 @@ const CUA_REPL_TEMPLATE_RELATIVE_PATH = path.join(".codex", ".tmp", "bundled-mar
 const CUA_REPL_CONFIG_NAME = ".mcp.json";
 const CUA_REPL_DEFAULT_ENABLED_TOOLS = ["js", "js_reset", "turn_ended"];
 const NATIVE_PIPE_PREFIX = "\\\\.\\pipe\\codex-computer-use-";
+const CUA_REPL_REQUIRE_BROWSER_ACCESS = "--require-browser-access";
+const CUA_REPL_BROWSER_HOST_ENV = [
+	"BROWSER_USE_ACCESS_EXECUTOR_ID",
+	"BROWSER_USE_ACCESS_PIPE_PATH",
+	"BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
+] as const;
 
 const windowsBaselineEnvironment = [
 	"APPDATA",
@@ -113,6 +119,14 @@ export interface ResolvedCuaReplConfig {
 	startupTimeoutMs: number;
 	toolTimeoutMs?: number;
 	overrides: CuaReplToolOverrides;
+}
+
+export type CuaReplBrowserAccess = "official-host" | "local-extension";
+
+export interface CuaReplLaunch {
+	args: string[];
+	env: Record<string, string>;
+	browserAccess: CuaReplBrowserAccess;
 }
 
 export interface CuaReplConfigOptions {
@@ -421,21 +435,51 @@ function liveNativePipe(configured: string | undefined): string | undefined {
 	return `\\\\.\\pipe\\${liveName}`;
 }
 
-function buildCuaReplEnvironment(config: ResolvedCuaReplConfig) {
+function buildCuaReplEnvironment(
+	config: ResolvedCuaReplConfig,
+	sourceEnv: Record<string, string | undefined> = process.env,
+): Map<string, string> {
 	const env = new Map<string, string>();
 	const inherited = process.platform === "win32" ? windowsBaselineEnvironment : unixBaselineEnvironment;
 	for (const key of inherited) {
-		const value = process.env[key];
+		const value = sourceEnv[key];
 		if (value !== undefined && !value.startsWith("()")) env.set(key, value);
 	}
 	for (const key of config.envVars) {
-		const value = process.env[key];
+		const value = sourceEnv[key];
 		if (value !== undefined && !value.startsWith("()")) env.set(key, value);
 	}
 	for (const [key, value] of Object.entries(config.env)) env.set(key, value);
 	const pipe = liveNativePipe(env.get("SKY_CUA_NATIVE_PIPE_DIRECTORY"));
 	if (pipe) env.set("SKY_CUA_NATIVE_PIPE_DIRECTORY", pipe);
-	return Object.fromEntries(env);
+	return env;
+}
+
+function hasOfficialBrowserHostAccess(env: Map<string, string>): boolean {
+	return CUA_REPL_BROWSER_HOST_ENV.some((key) => (env.get(key) ?? "").length > 0);
+}
+
+/**
+ * Build the exact child-process environment and arguments.
+ *
+ * Codex authorizes browser access through per-session host environment. Standalone Pi and MCP
+ * sessions do not receive that host environment; the official runtime's default in that case is
+ * to use a local Chromium extension backend, so do not require an absent browser access host.
+ */
+export function prepareOfficialCuaReplLaunch(
+	config: ResolvedCuaReplConfig,
+	sourceEnv: Record<string, string | undefined> = process.env,
+): CuaReplLaunch {
+	const env = buildCuaReplEnvironment(config, sourceEnv);
+	const hostAuthorized = hasOfficialBrowserHostAccess(env);
+	const args = hostAuthorized
+		? [...config.args]
+		: config.args.filter((arg) => arg !== CUA_REPL_REQUIRE_BROWSER_ACCESS);
+	return {
+		args,
+		env: Object.fromEntries(env),
+		browserAccess: hostAuthorized ? "official-host" : "local-extension",
+	};
 }
 
 async function terminateProcessTree(pid: number | null): Promise<void> {
@@ -458,12 +502,13 @@ async function terminateProcessTree(pid: number | null): Promise<void> {
 
 export async function createOfficialCuaReplSession(options: CuaReplBrokerOptions = {}): Promise<OfficialCuaReplSession> {
 	const config = resolveOfficialCuaReplConfig(options);
+	const launch = options.createTransport ? undefined : prepareOfficialCuaReplLaunch(config);
 	const transport = options.createTransport
 		? options.createTransport(config)
 		: new StdioClientTransport({
 			command: config.command,
-			args: config.args,
-			env: buildCuaReplEnvironment(config),
+			args: launch?.args ?? config.args,
+			env: launch?.env ?? Object.fromEntries(buildCuaReplEnvironment(config)),
 			stderr: "pipe",
 		});
 	const client = new Client({ name: "codex-computer-use-mcp", version: PACKAGE_VERSION }, {

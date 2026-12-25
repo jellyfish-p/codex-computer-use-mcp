@@ -8,6 +8,8 @@ export const CUA_REPL_JS_DESCRIPTION = [
 	"",
 	"JavaScript state persists across `cua_repl` calls. Use `await cua.getState()` for an inventory of enabled apps, browsers, and tabs. Use only APIs described in the tool instructions or returned documentation.",
 	"",
+	"Browser access uses the Codex browser host when its per-session BROWSER_USE_ACCESS_* environment is present and otherwise uses the official local browser-extension backend. In local-extension mode a supported Chromium browser with the official browser extension must be running; if `cua.getState().browsers` is empty and browser work is needed, request the installed supported browser through the official `cua.computer.launch_app` approval flow, wait briefly, then refresh. Do not install or repair the browser extension or native host yourself.",
+	"",
 	"To add other content to the tool result, use `nodeRepl.write(value)` or `await nodeRepl.emitImage(image)`.",
 ].join("\n");
 

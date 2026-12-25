@@ -1,6 +1,6 @@
 {
   "name": "@jellyfish-p/codex-computer-use-mcp",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Expose OpenAI's official Codex cua_repl runtime and macOS/Windows Computer Use tools directly to Pi and MCP clients without a nested model.",
   "author": "Thomas Mustier",
   "license": "MIT",

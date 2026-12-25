@@ -336,12 +336,20 @@ test("cua_repl status reports verification and configuration failures", async ()
 			enabled: true,
 			enabled_tools: ["js", "js_reset", "turn_ended"],
 			env: {},
+			env_vars: ["BROWSER_USE_ACCESS_VERIFYING_IDENTITY"],
 			args: [],
 		});
-		const status = getCuaReplStatus(path.join(root, "state"), { userHome: root, runSync: fakeCuaReplRunSync() });
+		const status = getCuaReplStatus(path.join(root, "state"), { userHome: root, runSync: fakeCuaReplRunSync(), env: {} });
 		assert.equal(status.available, true);
 		assert.equal(status.pluginVersion, "9.9.9");
 		assert.deepEqual(status.enabledTools, ["js", "js_reset", "turn_ended"]);
+		assert.equal(status.browserAccess, "local-extension");
+		const hostStatus = getCuaReplStatus(path.join(root, "state"), {
+			userHome: root,
+			runSync: fakeCuaReplRunSync(),
+			env: { BROWSER_USE_ACCESS_VERIFYING_IDENTITY: "fixture-key" },
+		});
+		assert.equal(hostStatus.browserAccess, "official-host");
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

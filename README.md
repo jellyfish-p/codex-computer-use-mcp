@@ -23,10 +23,11 @@ On Windows:
 
 - an interactive desktop session
 - the official ChatGPT/Codex Windows app with the `unified-computer-use` plugin enabled, which installs the `cua_node` runtime under the app's `resources\cua_node\` directory and writes `%USERPROFILE%\.codex\plugins\cache\openai-bundled\unified-computer-use\<version>\.mcp.json`
-- for native-app and browser control through `cua_repl`, the running ChatGPT/Codex desktop process that provides the `\\.\pipe\codex-computer-use-*` native pipe; the adapter discovers a live pipe when refreshing the retained runtime
+- for native-app control through `cua_repl`, the running ChatGPT/Codex desktop process that provides the `\\.\pipe\codex-computer-use-*` native pipe; the adapter discovers a live pipe when refreshing the retained runtime
+- for browser control through `cua_repl` without a Codex browser host environment, a running supported Chromium browser with the official ChatGPT/Codex browser extension installed and enabled
 - for the typed fallback only, the older signed `@oai/sky` runtime under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\`
 
-Computer Use asks for approval the first time an app is used. The adapter forwards that official request to Pi or the MCP client; it adds no prompts of its own. Browser control additionally needs the official Codex browser host; without it `cua` browser methods report the official browser-access error while the rest of the runtime remains usable.
+Computer Use asks for approval the first time an app is used. The adapter forwards that official request to Pi or the MCP client; it adds no prompts of its own. Browser control automatically uses the per-session Codex browser host when its `BROWSER_USE_ACCESS_*` environment is provided, and otherwise launches the official runtime in its default local-extension mode without `--require-browser-access`. With no supported browser running, `cua.getState()` reports an empty browser inventory; launch the browser through the official `cua.computer.launch_app` approval flow and refresh.
 
 ## Pi
 
@@ -58,7 +59,7 @@ var state = await cua.getState();
 await nodeRepl.write(state);
 ```
 
-The adapter supplies `x-codex-turn-metadata` to official calls, issues `turn_ended` with `Stop` or `Interrupt` when Pi settles or shuts down, and forwards official approval elicitations to Pi. The runtime is kept across Pi turns in the same session and closed when the Pi session shuts down. Use `cua_repl_js_reset` rather than restarting Pi when only JavaScript state needs clearing. If the plugin or runtime is unavailable, the typed `computer_use_<method>` tools remain usable; `/computer-use-status` reports both paths.
+The adapter supplies `x-codex-turn-metadata` to official calls, issues `turn_ended` with `Stop` or `Interrupt` when Pi settles or shuts down, and forwards official approval elicitations to Pi. The runtime is kept across Pi turns in the same session and closed when the Pi session shuts down. Use `cua_repl_js_reset` rather than restarting Pi when only JavaScript state needs clearing. If the plugin or runtime is unavailable, the typed `computer_use_<method>` tools remain usable; `/computer-use-status` reports both paths and the detected `cuaRepl.browserAccess` mode. If `cua.getState().browsers` is empty, open a supported browser with the official extension (for example `await cua.computer.launch_app({ app: "MSEdge" })` on Windows, which raises the official approval prompt) and call `cua.getState()` again.
 
 ### Direct calls without codemode
 
@@ -159,7 +160,7 @@ Pi and MCP expose two official surfaces: the native `cua_repl` runtime (`cua_rep
 
 ### Native `cua_repl` transport
 
-The adapter reads the newest enabled `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` (or `cuaReplConfigPath` from `config.json`), verifies the canonical `node_repl` command plus configured `node.exe`, `codex.exe` and `@oai/sky` helper with the same OpenAI signer checks as the typed transport, and launches it as an MCP stdio server. It forwards the plugin's official `--require-browser-access` argument and official environment, inherits only a small baseline environment plus the plugin's declared `env_vars`, and checks the live `\\.\pipe\codex-computer-use-*` name before starting. The runtime is retained across calls and turns; changing the plugin config invalidates the retained session on the next call.
+The adapter reads the newest enabled `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` (or `cuaReplConfigPath` from `config.json`), verifies the canonical `node_repl` command plus configured `node.exe`, `codex.exe` and `@oai/sky` helper with the same OpenAI signer checks as the typed transport, and launches it as an MCP stdio server. It detects whether any official Codex browser-host variable (`BROWSER_USE_ACCESS_EXECUTOR_ID`, `BROWSER_USE_ACCESS_PIPE_PATH` or `BROWSER_USE_ACCESS_VERIFYING_IDENTITY`) is present in the child environment. When present it keeps the plugin's official `--require-browser-access` argument; otherwise it omits that argument so the official runtime can use a local Chromium extension backend. It inherits only a small baseline environment plus the plugin's declared `env_vars`, and checks the live `\\.\pipe\codex-computer-use-*` name before starting. The runtime is retained across calls and turns; changing the plugin config invalidates the retained session on the next call.
 
 Each call carries `_meta["x-codex-turn-metadata"]` with `thread_id`, `session_id` and `turn_id` (or the caller's exact MCP `_meta`). The MCP server exposes the same `js`, `js_reset` and `turn_ended` tool schemas as official Codex and accepts an external client's `turn_ended` with its own session/turn ids; the official `node_repl` server applies its 25,000-token JS output setting. Pi sends `turn_ended` automatically with `Stop` when the agent settles and `Interrupt` on cancellation or shutdown. Official form and URL elicitations (including Windows app approvals) are relayed through the existing Pi or MCP elicitation channel; no wrapper prompt is added. Closing the runtime kills its process tree, including `taskkill /T /F` on Windows, and tool errors keep the JavaScript kernel alive whereas transport failures dispose it.
 
@@ -189,7 +190,7 @@ When ChatGPT/Codex is installed elsewhere or moves these files, set the paths in
 }
 ```
 
-For native `cua_repl`, the adapter discovers the newest enabled `%USERPROFILE%\.codex\plugins\cache\openai-bundled\unified-computer-use\<version>\.mcp.json` on Windows (or `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` on macOS) unless `cuaReplConfigPath` is set. It uses the config's verified `node_repl` command, arguments, `enabled_tools`, environment and timeout settings, and checks for a live `\\.\pipe\codex-computer-use-*` native pipe when the configured pipe is gone.
+For native `cua_repl`, the adapter discovers the newest enabled `%USERPROFILE%\.codex\plugins\cache\openai-bundled\unified-computer-use\<version>\.mcp.json` on Windows (or `~/.codex/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json` on macOS) unless `cuaReplConfigPath` is set. It uses the config's verified `node_repl` command, arguments, `enabled_tools`, environment and timeout settings, checks for a live `\\.\pipe\codex-computer-use-*` native pipe when the configured pipe is gone, and reports the detected browser mode as `cuaRepl.browserAccess: "official-host" | "local-extension"` in `/computer-use-status` and `--status`. In `local-extension` mode, a supported Chromium browser with the official ChatGPT/Codex browser extension must be running; the browser extension and native messaging host are managed by Codex and are not installed or repaired by this adapter.
 
 For the typed Windows fallback, the adapter uses the newest `@oai/sky` package under `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\<runtime>\bin\node_modules\@oai\sky` and the newest signed `codex.exe` under `%LOCALAPPDATA%\OpenAI\Codex\bin\<runtime>`. Set `computerUseAppPath` to another verified `@oai/sky` package or `codexPath` to another verified Codex binary.
 

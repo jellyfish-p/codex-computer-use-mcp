@@ -15,9 +15,11 @@ import {
 	cuaReplConfigFingerprint,
 	createOfficialCuaReplSession,
 	CuaReplCallError,
+	prepareOfficialCuaReplLaunch,
 	readOfficialCuaReplToolOverrides,
 	resolveOfficialCuaReplConfig,
 	type CuaReplBrokerOptions,
+	type CuaReplBrowserAccess,
 	type CuaReplResult,
 	type CuaReplToolOverrides,
 	type OfficialCuaReplSession,
@@ -64,7 +66,16 @@ export interface CuaReplStatus extends JsonObject {
 	configPath?: string;
 	pluginVersion?: string;
 	enabledTools?: string[];
+	browserAccess?: CuaReplBrowserAccess;
 	error?: string;
+}
+
+export interface CuaReplStatusOptions {
+	configPath?: string;
+	userHome?: string;
+	runSync?: RunSync;
+	/** Test-only environment override for browser access detection. */
+	env?: Record<string, string | undefined>;
 }
 
 interface TurnIdentity {
@@ -370,7 +381,7 @@ export class CuaReplExecutor {
 /** Verify and describe the installed official cua_repl server without spawning it. */
 export function getCuaReplStatus(
 	stateRoot = defaultStateRoot(),
-	options: { configPath?: string; userHome?: string; runSync?: RunSync } = {},
+	options: CuaReplStatusOptions = {},
 ): CuaReplStatus {
 	const configPath = options.configPath ?? pathConfigFile(stateRoot);
 	try {
@@ -385,6 +396,7 @@ export function getCuaReplStatus(
 			configPath: config.configPath,
 			pluginVersion: config.pluginVersion,
 			enabledTools: config.enabledTools,
+			browserAccess: prepareOfficialCuaReplLaunch(config, options.env).browserAccess,
 		};
 	} catch (error) {
 		return {

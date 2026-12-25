@@ -10,6 +10,7 @@ Prefer `cua_repl_js` when it is available.
 - Read the returned API documentation for the current observation and input methods, including screenshot regions and `screenshotId` options. Windows input activates the selected window, so take a fresh screenshot before coordinate actions and pass the matching region ID when multiple regions are present.
 - Element-index actions use the newest accessibility tree; coordinate actions use the newest screenshot region and its coordinate mapping. Verify focus before typing or pasting. After every action, refresh state and confirm the expected change.
 - Bindings such as `let app = await cua.getApp(...)` persist across `cua_repl_js` calls. `cua_repl_js_reset` discards bindings without closing apps or tabs; re-observe before continuing.
+- Browser inventory comes from the official browser extension backend when no Codex browser-host environment is provided. If `cua.getState().browsers` is empty, request Microsoft Edge through `await cua.computer.launch_app({ app: "MSEdge" })` (which raises the official approval prompt), then refresh after it starts. If the browser extension is missing, disabled or unable to connect, report the official error instead of installing or repairing it yourself.
 
 ## Typed fallback
 

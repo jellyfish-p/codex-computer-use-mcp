@@ -9,6 +9,7 @@ Prefer `cua_repl_js` when it is available.
 - Use the documented accessibility and screenshot observation calls, then choose one state-dependent action from the returned documentation. Inspect the result and refresh state after acting; an accessibility tree may be a diff from the previous observation.
 - Verify the editable region and focus before typing or pasting. For key chords, use the key syntax documented by the returned `cua` API.
 - Bindings persist across `cua_repl_js` calls. `cua_repl_js_reset` discards JavaScript bindings but does not close apps or erase their state; re-observe after resetting.
+- Browser inventory comes from the official browser extension backend when no Codex browser-host environment is provided. If `cua.getState().browsers` is empty, request Google Chrome through `await cua.computer.launch_app({ app: "Google Chrome" })` (which raises the official approval prompt), then refresh after it starts. If the browser extension is missing, disabled or unable to connect, report the official error instead of installing or repairing it yourself.
 
 ## Typed fallback
 

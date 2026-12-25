@@ -11,6 +11,7 @@ import { BrokerVerificationError, type RunSync } from "../src/direct-broker.ts";
 import {
 	cuaReplConfigFingerprint,
 	createOfficialCuaReplSession,
+	prepareOfficialCuaReplLaunch,
 	readOfficialCuaReplToolOverrides,
 	resolveOfficialCuaReplConfig,
 	type CuaReplResult,
@@ -129,6 +130,42 @@ test("cua_repl broker preserves session state, forwards turn metadata and relays
 	}
 	assert.equal(session.alive, false);
 	await assert.rejects(session.call("js", { code: "counter" }), /session is closed/);
+});
+
+test("cua_repl launch enables the local browser extension when the Codex host environment is absent", () => {
+	const base = createCuaReplFixtureConfig({
+		args: ["--require-browser-access", "--other-flag"],
+		envVars: ["CUA_REPL_TEST_ENV", "BROWSER_USE_ACCESS_PIPE_PATH"],
+		env: { CUA_REPL_TEST_CONFIG: "1" },
+	});
+
+	const local = prepareOfficialCuaReplLaunch(base, { CUA_REPL_TEST_ENV: "from-parent" });
+	assert.deepEqual(local.args, ["--other-flag"]);
+	assert.equal(local.browserAccess, "local-extension");
+	assert.equal(local.env.CUA_REPL_TEST_ENV, "from-parent");
+	assert.equal(local.env.CUA_REPL_TEST_CONFIG, "1");
+
+	const viaParent = prepareOfficialCuaReplLaunch(base, {
+		BROWSER_USE_ACCESS_PIPE_PATH: "\\\\.\\pipe\\codex-browser-access-test",
+	});
+	assert.deepEqual(viaParent.args, ["--require-browser-access", "--other-flag"]);
+	assert.equal(viaParent.browserAccess, "official-host");
+	assert.match(viaParent.env.BROWSER_USE_ACCESS_PIPE_PATH ?? "", /codex-browser-access-test$/);
+
+	const viaConfig = prepareOfficialCuaReplLaunch({
+		...base,
+		env: { ...base.env, BROWSER_USE_ACCESS_EXECUTOR_ID: "fixture-executor" },
+	}, {});
+	assert.deepEqual(viaConfig.args, ["--require-browser-access", "--other-flag"]);
+	assert.equal(viaConfig.browserAccess, "official-host");
+
+	const emptyHost = prepareOfficialCuaReplLaunch({
+		...base,
+		args: ["--other-flag"],
+		env: { BROWSER_USE_ACCESS_PIPE_PATH: "" },
+	}, { BROWSER_USE_ACCESS_PIPE_PATH: "" });
+	assert.deepEqual(emptyHost.args, ["--other-flag"]);
+	assert.equal(emptyHost.browserAccess, "local-extension");
 });
 
 test("cua_repl broker launches and cleans up a real stdio server process", async () => {
